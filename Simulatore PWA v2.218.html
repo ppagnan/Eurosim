@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <!-- Viewport ottimizzato per mobile app -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MEF - Simulatore Eurogruppo 2.217</title>
+    
+    <!-- === PWA SETUP START === -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#215C98">
+    
+    <link rel="apple-touch-icon" href="" id="apple-icon-link">
+    <link rel="icon" type="image/png" href="" id="favicon-link">
+    <link rel="manifest" href="" id="manifest-link">
+    <!-- === PWA SETUP END === -->
+
+    <!-- --- LIBRERIE ESTERNE (CDN) --- -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        
+        .safe-area-padding {
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.8) translateY(20px); opacity: 0; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+        .winner-card { animation: popIn 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        
+        /* Party Colors Stripes */
+        .party-stripe-PPE { border-left: 12px solid #0054A5; }
+        .party-stripe-SD { border-left: 12px solid #E3051C; }
+        .party-stripe-Renew { border-left: 12px solid #FF9900; }
+        .party-stripe-ECR { border-left: 12px solid #1E5AA8; }
+        .party-stripe-IND { border-left: 12px solid #808080; }
+        .party-stripe-PfE { border-left: 12px solid #202C83; }
+        .party-stripe-Greens { border-left: 12px solid #087434; }
+        
+        /* Party Badges Styles */
+        .badge-base { 
+            display: flex; align-items: center; justify-content: center; 
+            font-weight: 800; font-size: 10px; border-radius: 4px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.1);
+            height: 20px; width: 32px;
+        }
+
+        .badge-PPE { background-color: #0054A5 !important; color: white !important; }
+        .badge-SD { background-color: #E3051C !important; color: white !important; } 
+        .badge-Renew { background-color: #FF9900 !important; color: black !important; }
+        .badge-ECR { background-color: #1E5AA8 !important; color: white !important; }
+        .badge-IND { background-color: #94a3b8 !important; color: white !important; }
+        .badge-PfE { background-color: #202C83 !important; color: white !important; }
+        .badge-Greens { background-color: #22c55e !important; color: white !important; }
+
+        .std-icon-box { height: 36px; width: 36px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .modal-overlay { background-color: rgba(0,0,0,0.5); backdrop-filter: blur(2px); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+
+        // ==========================================
+        // 0. PWA CONFIGURATION
+        // ==========================================
+        const ICON_BASE64 = ""; 
+        const DEFAULT_ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%23215C98'/%3E%3Ctext x='50%25' y='50%25' font-family='Arial' font-weight='bold' font-size='250' fill='white' text-anchor='middle' dy='.3em'%3EE%3C/text%3E%3C/svg%3E";
+        const FINAL_ICON = ICON_BASE64 || DEFAULT_ICON;
+
+        document.getElementById('apple-icon-link').href = FINAL_ICON;
+        document.getElementById('favicon-link').href = FINAL_ICON;
+
+        const manifestData = {
+            name: "EuroSim MEF",
+            short_name: "EuroSim",
+            start_url: ".",
+            display: "standalone",
+            background_color: "#f1f5f9",
+            theme_color: "#215C98",
+            icons: [{ src: FINAL_ICON, sizes: "192x192", type: "image/png" }]
+        };
+        const stringManifest = JSON.stringify(manifestData);
+        const blobManifest = new Blob([stringManifest], {type: 'application/json'});
+        const urlManifest = URL.createObjectURL(blobManifest);
+        document.getElementById('manifest-link').href = urlManifest;
+
+        // ==========================================
+        // 1. DATABASE
+        // ==========================================
+        
+        const STATI = [
+            { id: 'AT', paese: 'Austria', ministro: 'Markus Marterbrauer', partito: 'S&D', partitoNaz: 'SPÖ', flag: '🇦🇹', foto: '' },
+            { id: 'BE', paese: 'Belgio', ministro: 'Vincent Van Peteghem', partito: 'PPE', partitoNaz: 'CD&V', flag: '🇧🇪', foto: '' },
+            { id: 'HR', paese: 'Croazia', ministro: 'Marko Primorac', partito: 'PPE', partitoNaz: 'HDZ', flag: '🇭🇷', foto: '' },
+            { id: 'CY', paese: 'Cipro', ministro: 'Makis Keravnos', partito: 'IND', partitoNaz: 'DIKO', flag: '🇨🇾', foto: '' }, 
+            { id: 'EE', paese: 'Estonia', ministro: 'Jurgen Ligi', partito: 'Renew', partitoNaz: 'Reform', flag: '🇪🇪', foto: '' },
+            { id: 'FI', paese: 'Finlandia', ministro: 'Riikka Purra', partito: 'ECR', partitoNaz: 'PS', flag: '🇫🇮', foto: '' },
+            { id: 'FR', paese: 'Francia', ministro: 'Roland Lescure', partito: 'Renew', partitoNaz: 'RE', flag: '🇫🇷', foto: '' },
+            { id: 'DE', paese: 'Germania', ministro: 'Lars Klingbeil', partito: 'S&D', partitoNaz: 'SPD', flag: '🇩🇪', foto: '' },
+            { id: 'GR', paese: 'Grecia', ministro: 'Kyriakos Pierrakakis', partito: 'PPE', partitoNaz: 'ND', flag: '🇬🇷', foto: '' },
+            { id: 'IE', paese: 'Irlanda', ministro: 'Simon Harris', partito: 'PPE', partitoNaz: 'FG', flag: '🇮🇪', foto: '' },
+            { id: 'IT', paese: 'Italia', ministro: 'Giancarlo Giorgetti', partito: 'PfE', partitoNaz: 'Lega', flag: '🇮🇹', foto: '' }, 
+            { id: 'LV', paese: 'Lettonia', ministro: 'Arvils Ašeradens', partito: 'PPE', partitoNaz: 'Unity', flag: '🇱🇻', foto: '' },
+            { id: 'LT', paese: 'Lituania', ministro: 'Kristupas Vaitiekunas', partito: 'S&D', partitoNaz: 'LSDP', flag: '🇱🇹', foto: '' },
+            { id: 'LU', paese: 'Lussemburgo', ministro: 'Gilles Roth', partito: 'PPE', partitoNaz: 'CSV', flag: '🇱🇺', foto: '' },
+            { id: 'MT', paese: 'Malta', ministro: 'Clyde Caruana', partito: 'S&D', partitoNaz: 'PL', flag: '🇲🇹', foto: '' },
+            { id: 'NL', paese: 'Paesi Bassi', ministro: 'Eelco Heinen', partito: 'Renew', partitoNaz: 'VVD', flag: '🇳🇱', foto: '' },
+            { id: 'PT', paese: 'Portogallo', ministro: 'Joaquim M. Sarmento', partito: 'PPE', partitoNaz: 'PSD', flag: '🇵🇹', foto: '' },
+            { id: 'SK', paese: 'Slovacchia', ministro: 'Ladislav Kamenický', partito: 'S&D', partitoNaz: 'Smer', flag: '🇸🇰', foto: '' },
+            { id: 'SI', paese: 'Slovenia', ministro: 'Klemen Boštjančič', partito: 'Renew', partitoNaz: 'GS', flag: '🇸🇮', foto: '' },
+            { id: 'ES', paese: 'Spagna', ministro: 'Carlos Cuerpo', partito: 'S&D', partitoNaz: 'PSOE', flag: '🇪🇸', foto: '' },
+        ];
+        
+        const PALETTE_GRAFICI = [
+            { name: 'Blu Reale', hex: '#2563eb' },
+            { name: 'Rosso Vivo', hex: '#dc2626' },
+            { name: 'Arancione', hex: '#f97316' },
+            { name: 'Verde Smeraldo', hex: '#10b981' },
+            { name: 'Viola', hex: '#8b5cf6' },
+            { name: 'Ciano', hex: '#06b6d4' },
+            { name: 'Rosa', hex: '#ec4899' },
+            { name: 'Giallo Oro', hex: '#eab308' },
+            { name: 'Grigio Scuro', hex: '#475569' }
+        ];
+
+        const DEFAULT_CANDIDATE_IDS = [
+            { id: 'GR', color: '#2563eb' }, 
+            { id: 'BE', color: '#f97316' }  
+        ]; 
+
+        const PARTY_COLORS_HEX = {
+            'PPE': '#0054A5', 'S&D': '#E3051C', 'Renew': '#FF9900',
+            'ECR': '#1E5AA8', 'PfE': '#202C83', 'Greens': '#087434', 'IND': '#808080'
+        };
+
+        // ==========================================
+        // 2. LOGIC & HELPERS
+        // ==========================================
+
+        const { useState, useEffect, useRef } = React;
+
+        const getSafePartyCode = (party) => party ? party.replace(/&/g, '').replace(/\s+/g, '') : '';
+        const normalizeText = (text) => text ? text.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : '';
+
+        const getCandidateFromCountry = (countryId, customColor = null) => {
+            const minister = STATI.find(s => s.id === countryId);
+            if (!minister) return null;
+            return {
+                id: 'cand_' + countryId,
+                nome: minister.ministro,
+                paese: countryId,
+                partito: minister.partito,
+                coloreGrafico: customColor || PALETTE_GRAFICI[0].hex,
+                foto: minister.foto 
+            };
+        };
+
+        const getInitials = (name) => name ? name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : '?';
+        
+        const hexToRgb = (hex) => {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? [parseInt(result[1], 16), parseInt(result[2], 16), parseInt(result[3], 16)] : [128, 128, 128];
+        };
+
+        // ==========================================
+        // 3. APP COMPONENT
+        // ==========================================
+
+        const App = () => {
+            // State Candidati e Voti
+            const [candidati, setCandidati] = useState(() => {
+                const saved = localStorage.getItem('eurosim_candidati_v2215');
+                if (saved) return JSON.parse(saved);
+                return DEFAULT_CANDIDATE_IDS.map(item => getCandidateFromCountry(item.id, item.color));
+            });
+            
+            const [voti, setVoti] = useState({});
+            
+            // State Scenari (Feature 3)
+            const [scenari, setScenari] = useState(() => JSON.parse(localStorage.getItem('eurosim_scenari') || '{}'));
+            
+            const [chartType, setChartType] = useState('doughnut');
+            const [winner, setWinner] = useState(null);
+            const [showSettings, setShowSettings] = useState(false);
+            const [showScenarios, setShowScenarios] = useState(false); // Modal state per Scenari
+            
+            const chartRef = useRef(null);
+            const chartInstance = useRef(null);
+
+            useEffect(() => { lucide.createIcons(); }, []);
+            
+            // Persistenza Dati
+            useEffect(() => {
+                localStorage.setItem('eurosim_candidati_v2215', JSON.stringify(candidati));
+                initializeVotesIfEmpty();
+            }, [candidati]);
+
+            const initializeVotesIfEmpty = (force = false) => {
+                if (!force && Object.keys(voti).length > 0) return;
+                const votiIniziali = {};
+                STATI.forEach(stato => {
+                    const isCandidate = candidati.find(c => c.paese === stato.id);
+                    votiIniziali[stato.id] = isCandidate ? isCandidate.id : null;
+                });
+                setVoti(votiIniziali);
+            };
+
+            // Chart Update
+            useEffect(() => {
+                if (chartInstance.current) chartInstance.current.destroy();
+                if (!chartRef.current) return;
+
+                const ctx = chartRef.current.getContext('2d');
+                const dataValues = candidati.map(c => Object.values(voti).filter(v => v === c.id).length);
+                const astenuti = Object.values(voti).filter(v => v === 'abstention').length;
+                const indecisi = 20 - dataValues.reduce((a,b)=>a+b,0) - astenuti;
+
+                const labels = [...candidati.map(c => c.nome), 'Astenuti', 'Indecisi'];
+                const data = [...dataValues, astenuti, indecisi];
+                const bgColors = [...candidati.map(c => c.coloreGrafico), '#cbd5e1', '#f1f5f9'];
+                
+                chartInstance.current = new Chart(ctx, {
+                    type: chartType,
+                    data: {
+                        labels: labels,
+                        datasets: [{ label: 'Voti', data: data, backgroundColor: bgColors, borderWidth: 2, borderColor: '#ffffff' }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: chartType === 'doughnut', position: 'bottom', labels: { usePointStyle: true } },
+                            title: { display: false },
+                            tooltip: { callbacks: { label: (ctx) => ` ${ctx.label}: ${ctx.raw}` } }
+                        },
+                        cutout: chartType === 'doughnut' ? '60%' : '0%',
+                        scales: chartType === 'bar' ? { y: { beginAtZero: true, ticks: { stepSize: 1 } } } : { x: { display: false }, y: { display: false } }
+                    }
+                });
+
+                const maxVotes = Math.max(...dataValues);
+                const winnerIndex = dataValues.indexOf(maxVotes);
+                if (maxVotes >= 11 && winnerIndex !== -1) setWinner(candidati[winnerIndex]);
+                else setWinner(null);
+            }, [voti, chartType, candidati]);
+
+            // === Calcolo Breakdown Partiti (Feature 2) ===
+            const votiPerPartito = candidati.reduce((acc, cand) => {
+                const votiCand = Object.values(voti).filter(v => v === cand.id).length;
+                if (votiCand > 0) {
+                    acc[cand.partito] = (acc[cand.partito] || 0) + votiCand;
+                }
+                return acc;
+            }, {});
+
+            // === Funzioni Scenari (Feature 3) ===
+            const saveScenario = () => {
+                const name = prompt("Nome scenario (es. 'Compromesso Spagnolo'):");
+                if (!name) return;
+                const newScenari = { ...scenari, [name]: { candidati, voti } };
+                setScenari(newScenari);
+                localStorage.setItem('eurosim_scenari', JSON.stringify(newScenari));
+                alert("Scenario salvato!");
+            };
+
+            const loadScenario = (name) => {
+                if (!confirm(`Caricare lo scenario '${name}'? I dati attuali non salvati andranno persi.`)) return;
+                const scenario = scenari[name];
+                if (scenario) {
+                    setCandidati(scenario.candidati);
+                    setVoti(scenario.voti);
+                    setShowScenarios(false);
+                }
+            };
+
+            const deleteScenario = (name) => {
+                if (!confirm(`Eliminare definitivamente '${name}'?`)) return;
+                const newScenari = { ...scenari };
+                delete newScenari[name];
+                setScenari(newScenari);
+                localStorage.setItem('eurosim_scenari', JSON.stringify(newScenari));
+            };
+
+            // --- ACTIONS ---
+            const handleVote = (statoId, value) => setVoti(prev => ({ ...prev, [statoId]: value }));
+
+            const resetApp = () => {
+                if(confirm("Resettare tutti i voti allo stato iniziale?")) {
+                    initializeVotesIfEmpty(true);
+                    setWinner(null);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            };
+
+            const addCandidateByCountryId = (countryId, colorHex) => {
+                if (candidati.some(c => c.paese === countryId)) { alert("Già presente!"); return; }
+                const newCand = getCandidateFromCountry(countryId, colorHex);
+                if (newCand) setCandidati([...candidati, newCand]);
+            };
+
+            const removeCandidate = (id) => {
+                setCandidati(candidati.filter(c => c.id !== id));
+                const newVoti = { ...voti };
+                Object.keys(newVoti).forEach(key => { if (newVoti[key] === id) newVoti[key] = null; });
+                setVoti(newVoti);
+            };
+            
+            const clearCandidates = () => { if(confirm("Rimuovere tutti?")) setCandidati([]); };
+            const resetCandidatesToDefault = () => { if(confirm("Ripristinare default?")) setCandidati(DEFAULT_CANDIDATE_IDS.map(item => getCandidateFromCountry(item.id, item.color))); };
+            const countVotes = (candId) => Object.values(voti).filter(v => v === candId).length;
+
+            // === EXPORT EXCEL (Stile v1.2) ===
+            const exportExcel = async () => {
+                const workbook = new ExcelJS.Workbook();
+                const worksheet = workbook.addWorksheet('Risultati');
+
+                // Header
+                worksheet.mergeCells('A1:D1');
+                const titleCell = worksheet.getCell('A1');
+                titleCell.value = 'SIMULATORE ELEZIONE PRESIDENTE EUROGRUPPO';
+                titleCell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 14 };
+                titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF215C98' } }; 
+                titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+                worksheet.addRow(['Data:', new Date().toLocaleDateString('it-IT'), '', '']);
+                worksheet.addRow(['', '', '', '']);
+
+                // Intestazione Tabella
+                const headerRow = worksheet.addRow(['Paese', 'Ministro', 'Partito', 'Voto']);
+                ['A', 'B', 'C', 'D'].forEach((col, i) => {
+                    const cell = headerRow.getCell(i + 1);
+                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF215C98' } };
+                    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+                    cell.alignment = { horizontal: 'center' };
+                });
+
+                // Righe Dati
+                STATI.forEach((s, idx) => {
+                    let votoLabel = "";
+                    if (voti[s.id] === 'abstention') votoLabel = "ASTENUTO";
+                    else if (voti[s.id]) {
+                        const c = candidati.find(cand => cand.id === voti[s.id]);
+                        votoLabel = c ? c.nome : "N/A";
+                    }
+                    const row = worksheet.addRow([s.paese, s.ministro, s.partito, votoLabel]);
+                    
+                    // Stile alternato e colonna A gialla
+                    const fillColor = idx % 2 === 1 ? 'FFE8E8E8' : 'FFFFFFFF';
+                    row.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC000' } }; 
+                    row.getCell(1).font = { bold: true };
+                    [2,3,4].forEach(col => row.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillColor } });
+                    row.alignment = { vertical: 'middle' };
+                });
+
+                // Riepilogo finale
+                worksheet.addRow(['', '', '', '']);
+                worksheet.addRow(['RIEPILOGO', '', '', '']);
+                const totalVotes = Object.values(voti).filter(v => v !== null).length;
+                worksheet.addRow(['Voti Espressi', `${totalVotes}/20`, '', '']);
+                
+                if (winner) {
+                     worksheet.addRow(['VINCITORE', winner.nome, '', '']);
+                     worksheet.getCell('A' + (worksheet.rowCount)).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF22C55E' } };
+                     worksheet.getCell('A' + (worksheet.rowCount)).font = { color: { argb: 'FFFFFFFF' }, bold: true };
+                }
+
+                // Larghezza colonne
+                worksheet.getColumn(1).width = 20;
+                worksheet.getColumn(2).width = 30;
+                worksheet.getColumn(3).width = 15;
+                worksheet.getColumn(4).width = 30;
+
+                // Download
+                const buffer = await workbook.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "Eurogruppo_Voti.xlsx";
+                a.click();
+            };
+
+            // === EXPORT PDF ===
+            const exportPDF = () => {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                doc.setFillColor(33, 92, 152); doc.rect(0, 0, 210, 30, 'F');
+                doc.setTextColor(255, 255, 255); doc.setFontSize(18); doc.text("MEF - Simulazione Eurogruppo", 105, 18, { align: 'center' });
+                doc.setFontSize(10); doc.text(new Date().toLocaleString(), 105, 25, { align: 'center' });
+
+                let yPos = 45;
+                if (chartRef.current) {
+                    try {
+                        const canvasImg = chartRef.current.toDataURL("image/png", 1.0);
+                        doc.addImage(canvasImg, 'PNG', 55, yPos, 100, 60); 
+                        yPos += 75;
+                    } catch (e) { }
+                }
+
+                doc.setTextColor(0, 0, 0); doc.setFontSize(14); doc.text("Candidati alla Presidenza", 105, yPos, { align: 'center' });
+                yPos += 15;
+
+                candidati.forEach(c => {
+                    const count = Object.values(voti).filter(v => v === c.id).length;
+                    const infoStato = STATI.find(s => s.id === c.paese);
+                    const cardColorRgb = hexToRgb(c.coloreGrafico);
+                    const partyColorRgb = hexToRgb(PARTY_COLORS_HEX[c.partito] || '#808080');
+                    
+                    doc.setDrawColor(220, 220, 220); doc.setFillColor(250, 250, 250); doc.roundedRect(20, yPos, 170, 25, 3, 3, 'FD');
+                    doc.setFillColor(cardColorRgb[0], cardColorRgb[1], cardColorRgb[2]); doc.rect(20, yPos, 5, 25, 'F');
+
+                    const initialX = 35; const initialY = yPos + 12.5;
+                    
+                    if (c.foto && c.foto.startsWith('data:image')) {
+                         doc.addImage(c.foto, 'JPEG', 30, yPos+4, 16, 16);
+                    } else {
+                         doc.setFillColor(cardColorRgb[0], cardColorRgb[1], cardColorRgb[2]);
+                         doc.circle(initialX, initialY, 8, 'F');
+                         doc.setTextColor(255, 255, 255); doc.setFontSize(10);
+                         doc.text(getInitials(c.nome), initialX, initialY + 1, { align: 'center', baseline: 'middle' });
+                    }
+
+                    doc.setTextColor(0, 0, 0); doc.setFontSize(12); doc.text(normalizeText(c.nome), 48, yPos + 8);
+                    doc.setFontSize(10); doc.setTextColor(100, 100, 100); doc.text(`${normalizeText(infoStato?.paese)} | ${normalizeText(infoStato?.partitoNaz)}`, 48, yPos + 18);
+
+                    const badgeX = 120;
+                    doc.setFillColor(partyColorRgb[0], partyColorRgb[1], partyColorRgb[2]); doc.roundedRect(badgeX, yPos + 13, 25, 7, 1, 1, 'F');
+                    doc.setTextColor(255, 255, 255); doc.setFontSize(7); doc.text(normalizeText(c.partito), badgeX + 12.5, yPos + 17.5, { align: 'center', baseline: 'middle' });
+
+                    doc.setTextColor(cardColorRgb[0], cardColorRgb[1], cardColorRgb[2]); doc.setFontSize(18); doc.text(count.toString(), 175, yPos + 15, { align: 'right' });
+                    doc.setFontSize(8); doc.setTextColor(128, 128, 128); doc.text("VOTI", 175, yPos + 20, { align: 'right' });
+                    yPos += 32;
+                });
+                
+                if (winner) {
+                    yPos += 5;
+                    doc.setFillColor(255, 248, 225); doc.setDrawColor(255, 193, 7); doc.roundedRect(50, yPos, 110, 30, 3, 3, 'FD');
+                    doc.setTextColor(0, 0, 0); doc.setFontSize(10); doc.text("PRESIDENTE ELETTO:", 105, yPos + 8, { align: 'center' });
+                    doc.setFontSize(14); doc.setTextColor(33, 92, 152); doc.text(normalizeText(winner.nome), 105, yPos + 18, { align: 'center' });
+                    const winnerStato = STATI.find(s => s.id === winner.paese);
+                    doc.setFontSize(8); doc.setTextColor(100, 100, 100); doc.text(normalizeText(winnerStato?.paese || ''), 105, yPos + 25, { align: 'center' });
+                }
+
+                doc.addPage();
+                doc.setFillColor(33, 92, 152); doc.rect(0, 0, 210, 20, 'F');
+                doc.setTextColor(255, 255, 255); doc.setFontSize(14); doc.text("Dettaglio Voti per Paese", 105, 13, { align: 'center' });
+
+                const tableData = STATI.map(s => {
+                    let votoLabel = "";
+                    if (voti[s.id] === 'abstention') votoLabel = "ASTENUTO";
+                    else if (voti[s.id]) {
+                        const c = candidati.find(cand => cand.id === voti[s.id]);
+                        votoLabel = c ? normalizeText(c.nome) : "N/A";
+                    } else votoLabel = "Indeciso";
+                    return [normalizeText(s.paese), normalizeText(s.ministro), normalizeText(`${s.partito} (${s.partitoNaz})`), votoLabel];
+                });
+
+                doc.autoTable({
+                    startY: 30,
+                    head: [['Stato', 'Ministro', 'Partito (Naz)', 'Voto Espresso']],
+                    body: tableData,
+                    theme: 'grid',
+                    headStyles: { fillColor: [33, 92, 152] },
+                    styles: { fontSize: 9, cellPadding: 3 },
+                    alternateRowStyles: { fillColor: [245, 247, 250] }
+                });
+
+                doc.save("Eurogruppo_Report_v2.pdf");
+            };
+
+            const SettingsModal = () => {
+                const [selectedCountryId, setSelectedCountryId] = useState("");
+                const [selectedColor, setSelectedColor] = useState(PALETTE_GRAFICI[2].hex);
+                const availableMinisters = STATI.filter(s => !candidati.some(c => c.paese === s.id));
+
+                return (
+                    <div className="fixed inset-0 modal-overlay flex items-center justify-center z-50 p-4">
+                        <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+                            <div className="p-4 border-b flex justify-between items-center bg-slate-50 rounded-t-xl">
+                                <h2 className="font-bold text-lg flex items-center gap-2"><i data-lucide="settings" className="w-5 h-5"></i> Gestione Candidati</h2>
+                                <button onClick={() => setShowSettings(false)} className="p-1 hover:bg-slate-200 rounded"><i data-lucide="x" className="w-6 h-6"></i></button>
+                            </div>
+                            <div className="p-6 overflow-y-auto">
+                                <div className="mb-6">
+                                    <div className="flex justify-between items-center mb-3">
+                                        <h3 className="text-sm font-bold text-slate-500 uppercase">In Corsa ({candidati.length})</h3>
+                                        <button onClick={clearCandidates} className="text-xs text-red-500 border border-red-200 px-2 py-1 rounded hover:bg-red-50">Rimuovi Tutti</button>
+                                    </div>
+                                    <div className="space-y-2">
+                                        {candidati.map(c => (
+                                            <div key={c.id} className="flex items-center justify-between p-3 border rounded-lg bg-white shadow-sm">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-6 h-6 rounded-full border border-slate-200 shadow-sm" style={{background: c.coloreGrafico}}></div>
+                                                    <div><div className="font-bold text-sm">{c.nome}</div><div className="text-xs text-slate-500">{c.partito} - {STATI.find(s=>s.id===c.paese)?.paese}</div></div>
+                                                </div>
+                                                <button onClick={() => removeCandidate(c.id)} className="text-red-500 hover:bg-red-50 p-2 rounded"><i data-lucide="trash-2" className="w-4 h-4"></i></button>
+                                            </div>
+                                        ))}
+                                        {candidati.length === 0 && <p className="text-center text-slate-400 text-sm py-4 bg-slate-50 rounded border border-dashed">Nessun candidato attivo.</p>}
+                                    </div>
+                                </div>
+
+                                <div className="bg-blue-50 p-4 rounded-lg border border-blue-100">
+                                    <h3 className="text-sm font-bold text-blue-800 mb-3">Aggiungi Ministro</h3>
+                                    <div className="grid grid-cols-1 gap-3">
+                                        <select className="p-2 border rounded text-sm w-full" value={selectedCountryId} onChange={(e) => setSelectedCountryId(e.target.value)}>
+                                            <option value="">-- Seleziona un Ministro --</option>
+                                            {availableMinisters.map(s => (
+                                                <option key={s.id} value={s.id}>{s.ministro} ({s.paese}) - {s.partito}</option>
+                                            ))}
+                                        </select>
+                                        
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-bold text-slate-500">Colore Grafico:</span>
+                                            <div className="flex flex-wrap gap-2">
+                                                {PALETTE_GRAFICI.map(col => (
+                                                    <button 
+                                                        key={col.hex}
+                                                        onClick={() => setSelectedColor(col.hex)}
+                                                        className={`w-6 h-6 rounded-full border-2 ${selectedColor === col.hex ? 'border-blue-600 scale-110' : 'border-white'}`}
+                                                        style={{backgroundColor: col.hex}}
+                                                        title={col.name}
+                                                    />
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <button onClick={() => { if(selectedCountryId) { addCandidateByCountryId(selectedCountryId, selectedColor); setSelectedCountryId(""); }}} disabled={!selectedCountryId} className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-bold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2 mt-2">
+                                            <i data-lucide="plus" className="w-4 h-4"></i> Aggiungi
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="p-4 border-t bg-slate-50 rounded-b-xl flex justify-between items-center">
+                                <button onClick={resetCandidatesToDefault} className="text-xs text-slate-500 hover:text-blue-600 underline">Ripristina Default</button>
+                                <button onClick={() => setShowSettings(false)} className="px-4 py-2 bg-slate-800 text-white rounded hover:bg-slate-700 text-sm font-bold">Chiudi</button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            };
+
+            const ScenariosModal = () => (
+                <div className="fixed inset-0 modal-overlay flex items-center justify-center z-50 p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-md flex flex-col">
+                        <div className="p-4 border-b flex justify-between items-center bg-slate-50 rounded-t-xl">
+                            <h2 className="font-bold text-lg flex items-center gap-2"><i data-lucide="save" className="w-5 h-5"></i> Scenari Salvati</h2>
+                            <button onClick={() => setShowScenarios(false)} className="p-1 hover:bg-slate-200 rounded"><i data-lucide="x" className="w-6 h-6"></i></button>
+                        </div>
+                        <div className="p-4 overflow-y-auto max-h-[60vh]">
+                            <button onClick={saveScenario} className="w-full mb-4 flex items-center justify-center gap-2 bg-blue-600 text-white p-3 rounded-lg font-bold hover:bg-blue-700 transition">
+                                <i data-lucide="plus-circle" className="w-5 h-5"></i> Salva Scenario Corrente
+                            </button>
+                            
+                            {Object.keys(scenari).length === 0 ? (
+                                <p className="text-center text-slate-400 py-4 italic">Nessuno scenario salvato.</p>
+                            ) : (
+                                <div className="space-y-2">
+                                    {Object.entries(scenari).map(([name, data]) => (
+                                        <div key={name} className="flex items-center justify-between p-3 border rounded-lg hover:bg-slate-50 transition">
+                                            <div className="font-medium text-slate-800">{name}</div>
+                                            <div className="flex gap-2">
+                                                <button onClick={() => loadScenario(name)} className="p-2 text-blue-600 hover:bg-blue-100 rounded" title="Carica"><i data-lucide="upload" className="w-4 h-4"></i></button>
+                                                <button onClick={() => deleteScenario(name)} className="p-2 text-red-500 hover:bg-red-100 rounded" title="Elimina"><i data-lucide="trash-2" className="w-4 h-4"></i></button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+
+            return (
+                <div className="min-h-screen pb-12 safe-area-padding">
+                    <div className="bg-[#215C98] text-white p-4 shadow-md sticky top-0 z-40 safe-area-padding">
+                        <div className="max-w-7xl mx-auto flex justify-between items-center">
+                            <div className="flex items-center gap-3">
+                                <div className="bg-white/20 p-2 rounded-lg"><i data-lucide="vote" className="w-6 h-6"></i></div>
+                                <div><h1 className="font-bold text-lg leading-none">EuroSim 2.217 PWA</h1><p className="text-xs opacity-80">MEF - Dir. Rapporti Finanziari Europei</p></div>
+                            </div>
+                            <div className="flex gap-2">
+                                <button onClick={() => setShowScenarios(true)} className="p-2 bg-white/10 rounded-md hover:bg-white/20 transition text-sm font-medium flex items-center gap-1"><i data-lucide="save" className="w-4 h-4"></i> <span className="hidden sm:inline">Scenari</span></button>
+                                <button onClick={() => setShowSettings(true)} className="p-2 bg-white/10 rounded-md hover:bg-white/20 transition"><i data-lucide="settings" className="w-5 h-5"></i></button>
+                                <button onClick={resetApp} className="p-2 bg-white/10 rounded-md hover:bg-white/20 transition"><i data-lucide="rotate-ccw" className="w-5 h-5"></i></button>
+                                <button onClick={exportExcel} className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white font-bold rounded-md hover:bg-green-500 transition shadow-sm"><i data-lucide="table" className="w-5 h-5"></i><span className="hidden sm:inline">Excel</span></button>
+                                <button onClick={exportPDF} className="flex items-center gap-2 px-3 py-2 bg-red-600 text-white font-bold rounded-md hover:bg-red-700 transition shadow-sm"><i data-lucide="file-down" className="w-5 h-5"></i><span className="hidden sm:inline">PDF</span></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {showSettings && <SettingsModal />}
+                    {showScenarios && <ScenariosModal />}
+
+                    <div className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
+                        
+                        {/* COLONNA SINISTRA: GRAFICI E LISTA CANDIDATI */}
+                        <div className="lg:col-span-1 space-y-6">
+                            {winner && (
+                                <div className="winner-card bg-gradient-to-r from-yellow-400 to-orange-500 text-white p-6 rounded-xl shadow-xl text-center transform scale-105 ring-4 ring-yellow-200">
+                                    <div className="text-6xl mb-2 drop-shadow-md">{STATI.find(s => s.id === winner.paese)?.flag}</div>
+                                    <h2 className="text-2xl font-bold uppercase tracking-wider">ELETTO</h2>
+                                    <p className="text-lg font-medium mt-1">{winner.nome}</p>
+                                    <p className="text-sm opacity-90">Maggioranza raggiunta (11+)</p>
+                                </div>
+                            )}
+                            <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h2 className="font-bold text-slate-700">Proiezione</h2>
+                                    <div className="flex bg-slate-100 rounded-lg p-1">
+                                        <button onClick={()=>setChartType('doughnut')} className={`p-1.5 rounded ${chartType==='doughnut'?'bg-white shadow':''}`}><i data-lucide="pie-chart" className="w-4 h-4"></i></button>
+                                        <button onClick={()=>setChartType('bar')} className={`p-1.5 rounded ${chartType==='bar'?'bg-white shadow':''}`}><i data-lucide="bar-chart-3" className="w-4 h-4"></i></button>
+                                    </div>
+                                </div>
+                                <div className="h-64"><canvas ref={chartRef}></canvas></div>
+                                
+                                {/* Feature 2: Breakdown per Partito */}
+                                <div className="mt-4 pt-4 border-t border-slate-100">
+                                    <h4 className="text-xs font-bold text-slate-500 uppercase mb-2">Voti per Partito</h4>
+                                    <div className="grid grid-cols-2 gap-2 text-xs">
+                                        {Object.entries(votiPerPartito).map(([partito, count]) => (
+                                            count > 0 && (
+                                                <div key={partito} className="flex justify-between items-center bg-slate-50 p-2 rounded border border-slate-100">
+                                                    <span className={`badge-base w-8 badge-${getSafePartyCode(partito)} mr-2`}>{partito}</span>
+                                                    <span className="font-bold text-slate-700">{count}</span>
+                                                </div>
+                                            )
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="text-center mt-4 text-sm text-slate-500">Quorum richiesto: <span className="font-bold text-slate-800">11 voti</span></div>
+                            </div>
+
+                            <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                                <h3 className="font-bold text-slate-700 mb-3">Candidati</h3>
+                                <div className="space-y-3">
+                                    {candidati.map(c => {
+                                        const infoStato = STATI.find(s => s.id === c.paese);
+                                        return (
+                                            <div key={c.id} className="flex items-center p-3 bg-slate-50 rounded-lg border border-slate-100">
+                                                <div className="w-9 h-9 rounded-full flex items-center justify-center bg-slate-100 text-slate-500 text-sm mr-3 border-2 border-slate-200 overflow-hidden shadow-sm flex-shrink-0">
+                                                     {c.foto ? <img src={c.foto} alt={c.nome} className="w-full h-full object-cover" /> : getInitials(c.nome)}
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="font-bold text-sm truncate">{c.nome}</div>
+                                                    <div className="flex items-center gap-2 mt-1">
+                                                        <div className="std-icon-box justify-start w-auto h-6"><span className="text-xl leading-none">{infoStato?.flag}</span></div>
+                                                        <div className="std-icon-box h-6"><span className={`badge-base w-8 h-5 badge-${getSafePartyCode(c.partito)}`}>{c.partito}</span></div>
+                                                        <span className="text-xs text-slate-500 truncate">{infoStato?.paese} | {infoStato?.partitoNaz}</span>
+                                                    </div>
+                                                </div>
+                                                <div className="text-xl font-bold ml-2" style={{color: c.coloreGrafico}}>{countVotes(c.id)}</div>
+                                            </div>
+                                        );
+                                    })}
+                                    {candidati.length === 0 && <p className="text-sm text-slate-400 italic text-center p-4">Nessun candidato.</p>}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="lg:col-span-2">
+                            <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                                <div className="flex justify-between items-end mb-4">
+                                    <div><h2 className="font-bold text-xl text-slate-800">Consiglio Eurogruppo</h2><p className="text-slate-400 text-sm">Seleziona il voto per ogni stato membro</p></div>
+                                    <div className="text-right"><div className="text-2xl font-bold text-[#215C98]">{Object.values(voti).filter(v => v !== null).length} <span className="text-sm text-slate-400 font-normal">/ 20</span></div><div className="text-xs text-slate-400 uppercase">Voti espressi</div></div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                                    {STATI.map(stato => {
+                                        const votoCorrente = voti[stato.id];
+                                        const candidatoScelto = candidati.find(c => c.id === votoCorrente);
+                                        const partySafeCode = getSafePartyCode(stato.partito);
+                                        const partyClass = `party-stripe-${partySafeCode}`;
+                                        const partyBadgeClass = `badge-${partySafeCode}`;
+                                        
+                                        return (
+                                            <div key={stato.id} className={`relative p-3 rounded-lg border bg-white hover:shadow-md transition-all ${partyClass}`}>
+                                                <div className="flex justify-between items-start mb-2">
+                                                    <div className="flex items-center gap-2.5 w-full overflow-hidden">
+                                                        <div className="candidate-icon w-9 h-9 flex-shrink-0 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 text-xs font-bold border-2 border-slate-200 overflow-hidden shadow-sm">
+                                                            {stato.foto ? <img src={stato.foto} alt={stato.ministro} className="w-full h-full object-cover" /> : getInitials(stato.ministro)}
+                                                        </div>
+                                                        <div className="std-icon-box"><span className="text-2xl leading-none">{stato.flag}</span></div>
+                                                        <div className="std-icon-box"><div className={`badge-base ${partyBadgeClass}`}>{stato.partito}</div></div>
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="font-bold text-sm text-slate-800 leading-tight truncate" title={stato.ministro}>{stato.ministro}</div>
+                                                            <div className="text-[10px] text-slate-500 mt-0.5 truncate">{stato.paese} <span className="opacity-40">|</span> {stato.partitoNaz}</div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <select className="w-full p-2 bg-slate-50 border border-slate-200 rounded text-sm font-medium focus:ring-2 focus:ring-blue-500 outline-none mt-1" value={votoCorrente || ""} onChange={(e) => handleVote(stato.id, e.target.value || null)} style={{color: candidatoScelto ? 'white' : (votoCorrente === 'abstention' ? '#64748b' : ''), backgroundColor: candidatoScelto ? candidatoScelto.coloreGrafico : '', fontWeight: candidatoScelto ? 'bold' : 'normal', borderColor: candidatoScelto ? candidatoScelto.coloreGrafico : ''}}>
+                                                    <option value="" className="bg-white text-slate-800">-- Indeciso --</option>
+                                                    {candidati.map(c => <option key={c.id} value={c.id} className="bg-white text-slate-800">{c.nome}</option>)}
+                                                    <option value="abstention" className="bg-white text-slate-800">⚪ Astensione</option>
+                                                </select>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
